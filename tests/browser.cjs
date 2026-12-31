@@ -28,6 +28,7 @@ const uuid = (n) => '00000000-0000-4000-8000-00000000000' + n;
     page.setDefaultTimeout(5000);
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    let staffLink;
     let id = 2,
       confirmationUrl;
     await page.route('**/*', async (route) => {
@@ -35,7 +36,10 @@ const uuid = (n) => '00000000-0000-4000-8000-00000000000' + n;
         url = new URL(req.url());
       if (url.origin === 'http://localhost:3000') return route.continue();
       let json;
-      if (url.pathname === '/auth/v1/signup') {
+      if (url.pathname === '/auth/v1/otp') {
+        staffLink = req.postDataJSON();
+        json = {};
+      } else if (url.pathname === '/auth/v1/signup') {
         confirmationUrl = url.searchParams.get('redirect_to');
         json = { id: uuid(id), email: 'test@example.invalid', identities: [] };
       } else if (url.pathname === '/auth/v1/token') {
@@ -95,6 +99,12 @@ const uuid = (n) => '00000000-0000-4000-8000-00000000000' + n;
     await page.evaluate(() => localStorage.clear());
     id = 1;
     await page.reload();
+    await page.click('main .primary');
+    await fill('email', 'test1@example.invalid');
+    await page.click('#staff-email');
+    await page.getByText('Check your email', { exact: true }).waitFor();
+    assert.equal(staffLink.create_user, false);
+    await page.keyboard.press('Escape');
     await page.click('main .primary');
     await login();
     await page.locator('#dates').waitFor();
