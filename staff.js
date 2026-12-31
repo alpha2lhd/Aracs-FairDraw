@@ -11,6 +11,7 @@ const fail = t(
   'Could not save. Check the dates, access permissions and review status. Refresh before retrying.',
   'تعذر الحفظ. تحقق من التواريخ والصلاحيات وحالة المراجعة. حدّث الصفحة قبل إعادة المحاولة.',
 );
+const passwordLink = `<a class="link" href="password.html">${t('Set or reset password', 'تعيين كلمة المرور أو استردادها')}</a>`;
 const logout = `<button class="btn signin" onclick="signOut()">${t('Sign out', 'خروج')}</button>`;
 function localDate(value) {
   return value ? new Date(Date.parse(value) + 3600000).toISOString().slice(0, 16) : '';
@@ -53,7 +54,7 @@ async function loadStaff() {
   await session();
   $('.bar').innerHTML = brand + `<div class="tools">${lang}${user ? logout : ''}</div>`;
   if (!user) {
-    main.innerHTML = `<article class="narrow"><h2>${t('Staff portal', 'بوابة الفريق')}</h2><p>${denied}</p><button class="btn primary" onclick="signIn()">${t('Sign in', 'دخول')}</button></article>`;
+    main.innerHTML = `<article class="narrow"><h2>${t('Staff portal', 'بوابة الفريق')}</h2><p>${denied}</p><button class="btn primary" onclick="signIn()">${t('Sign in', 'دخول')}</button><div>${passwordLink}</div></article>`;
     return;
   }
   try {
@@ -65,6 +66,7 @@ async function loadStaff() {
     [roster, contest] = await Promise.all([action('entries'), rpc('challenge_info')]);
     main.innerHTML = `
       <div class="row"><h2>${t('Staff portal', 'بوابة الفريق')}</h2><button class="link" onclick="loadStaff()">${icon('refresh-cw')}${t('Refresh', 'تحديث')}</button></div>
+      ${passwordLink}
       ${role === 'organizer' ? setup() : ''}
       <article>
        <h3>${t('Entries', 'المشاركات')} (${roster.length})</h3>

@@ -34,6 +34,12 @@ where id = 'REPLACE_WITH_CONFIRMED_USER_UUID'::uuid
 returning uid, role;
 ```
 
+## Set or recover a password
+
+The standalone `password.html` file can be added alongside the existing `staff.html` in the hosted 2027 folder. It uses the same local assets, configuration and Supabase session. The updated `staff.js` adds a link to it. If you are signed in on that site, open `https://aracs.tech/2027/password.html` in the same browser, check the account email, then choose and confirm a new password. This changes the shared FairDraw and SAYL account. No recovery email is needed for a valid recent session.
+
+If signed out, add `https://aracs.tech/2027/password.html` to the Supabase Auth redirect allowlist without deleting any current URLs. Request a link from that password page and use the latest email link. If you hit the shared email rate limit, pause before retrying. The built-in sender is intended for low-volume testing with team addresses. Configure a production SMTP provider before public registration. Never post a password or recovery URL in chat.
+
 ## Run the competition
 
 - Each confirmed participant provides a name, location, Instagram handle, optional team name, project details and an optional HTTPS evidence link. The database assigns a permanent number. It blocks duplicate accounts, handles and nonempty team names. Staff must still check duplicate people or teams using different details.
@@ -62,6 +68,7 @@ No dependencies are needed to serve the site. For the optional tests, provide No
 ```sh
 node tests/check.cjs
 node tests/browser.cjs
+node tests/password.cjs
 ```
 
 The first test runs the database migrations in memory and exercises the Edge handler against a historical signed Quicknet round with test-only entries and simulated HTTP responses. The second uses local PostgreSQL with simulated Auth and blocks external writes. They do not exercise production mail delivery or perform a live official draw.
