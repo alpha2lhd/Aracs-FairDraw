@@ -18,6 +18,19 @@ async function main() {
  insert into auth.users select ('00000000-0000-4000-8000-00000000000'||i)::uuid,'test'||i||'@example.invalid',now() from generate_series(1,4)i;`);
   for (const migration of migrations)
     await db.exec(fs.readFileSync('supabase/migrations/' + migration, 'utf8'));
+  // PGlite does not load Supabase's safeupdate module. Guard the actual installed
+  // function bodies too, so a migration cannot reintroduce an unscoped write.
+  const routines = await db.query(`
+    select proname, prosrc from pg_proc
+    where pronamespace = 'fairdraw'::regnamespace
+  `);
+  for (const { proname, prosrc } of routines.rows) {
+    for (const [statement] of prosrc.matchAll(
+      /\b(?:update\s+fairdraw\.\w+\s+set|delete\s+from\s+fairdraw\.\w+)\b[^;]*/gi,
+    )) {
+      assert.match(statement, /\bwhere\b/i, proname + ' must target specific rows');
+    }
+  }
   await db.exec(
     `insert into fairdraw.staff values('${id(4)}','reviewer'); insert into fairdraw.first_organizer(email) values ('test1@example.invalid');update auth.users set email_confirmed_at=null where id='${id(1)}'`,
   );
@@ -54,7 +67,9 @@ async function main() {
   await as(1);
   assert.equal(await act('staff'), 'organizer');
   assert.equal(await act('staff'), 'organizer');
-  await act('dates', { opens: '2020-01-01', closes: '2099-01-01' });
+  const saved = await act('dates', { opens: '2020-01-01', closes: '2099-01-01' });
+  assert.equal(Date.parse(saved.opens), Date.parse('2020-01-01T00:00:00Z'));
+  assert.equal(Date.parse(saved.closes), Date.parse('2099-01-01T00:00:00Z'));
   await as(2);
   const first = await act('submit', form);
   await assert.rejects(act('submit', form));
