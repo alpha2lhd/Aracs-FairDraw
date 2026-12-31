@@ -120,6 +120,7 @@ function login(done, staff = false, signup = false) {
   popup(
     title,
     `
+    ${staff ? '' : `<p>${t('FairDraw and SAYL share sign-in. If you already have a SAYL account, use that email and password.', 'يستخدم FairDraw وSAYL حساباً مشتركاً. إذا كان لديك حساب في SAYL فاستخدم بريده الإلكتروني وكلمة مروره.')}</p>`}
     <form id="auth">
       <label>${t('Email address', 'البريد الإلكتروني')}<input type="email" name="email" dir="ltr" required autocomplete="email"></label>
       <label>${t('Password', 'كلمة المرور')}<input type="password" name="password" dir="ltr" required autocomplete="${signup ? 'new' : 'current'}-password" ${signup ? 'minlength="8"' : ''}></label>
@@ -146,7 +147,8 @@ function login(done, staff = false, signup = false) {
         ? await db.auth.signUp({
             email,
             password,
-            options: { emailRedirectTo: location.href.split('#')[0] },
+            // One return URL for both / and /index.html, including when visitors arrive via social links.
+            options: { emailRedirectTo: new URL('./', location.href).href },
           })
         : await db.auth.signInWithPassword({ email, password });
       if (res.error) throw res.error;

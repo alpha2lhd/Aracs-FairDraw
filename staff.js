@@ -16,7 +16,9 @@ function localDate(value) {
   return value ? new Date(Date.parse(value) + 3600000).toISOString().slice(0, 16) : '';
 }
 function dateInput(key, title) {
-  return `<label>${title}<input name="${key}" type="datetime-local" required value="${localDate(contest[key])}"></label>`;
+  // Algiers local time. A proposed value is never published without saving both dates.
+  const value = localDate(contest[key]) || (key === 'opens' ? '2027-01-01T00:00' : '');
+  return `<label>${title}<input name="${key}" type="datetime-local" required value="${value}"></label>`;
 }
 function setup() {
   const c = contest;
