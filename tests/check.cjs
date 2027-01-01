@@ -82,6 +82,11 @@ async function main() {
   const register = (args = {}) => participant('register', { ...registration, ...args });
   await assert.rejects(db.exec('select * from fairdraw.participant_access'));
   await assert.rejects(register({ email: 'test1@example.invalid' }), /staff cannot enter/);
+  await as(1);
+  await assert.rejects(register(), /staff cannot enter/);
+  await as(4);
+  await assert.rejects(register(), /staff cannot enter/);
+  await db.exec("set role anon;set test.uid=''");
   await assert.rejects(register({ phone: '1234' }), /invalid phone/);
   await assert.rejects(register({ password: 'short' }), /invalid password/);
   await assert.rejects(register({ form: { ...form, password } }), /invalid form/);

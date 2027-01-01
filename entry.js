@@ -116,11 +116,88 @@ async function account() {
     }
   };
 }
-function startEntry() {
-  if (phase() === 'open' && !connectionFailed)
-    return localStorage.getItem(participantKey) ? account() : wizard(0, true);
+const staffNotice = t(
+  'A staff account is signed in. Staff cannot enter this draw. If another person is applying on this device, sign out of staff first or use a private window.',
+  'تم تسجيل الدخول بحساب الفريق. لا يمكن لأعضاء الفريق المشاركة في القرعة. إذا كان شخص آخر يريد المشاركة من هذا الجهاز، سجّل الخروج أولاً أو استخدم نافذة خاصة.',
+);
+const staffEmailNotice = t(
+  'This email belongs to a staff account. Staff cannot enter the draw.',
+  'هذا البريد مرتبط بحساب الفريق. لا يمكن لأعضاء الفريق المشاركة في القرعة.',
+);
+const checkSessionNotice = t(
+  'We couldn’t check the signed-in account. Try again or open this page in a private window.',
+  'تعذر التحقق من الحساب الحالي. أعد المحاولة أو افتح الصفحة في نافذة خاصة.',
+);
+function staffBlock(container, onSignOut) {
+  container.textContent = staffNotice;
+  const leave = document.createElement('button');
+  leave.type = 'button';
+  leave.className = 'btn secondary';
+  leave.textContent = t('Sign out of staff', 'تسجيل خروج الفريق');
+  const feedback = document.createElement('div');
+  feedback.setAttribute('role', 'alert');
+  container.append(document.createElement('br'), leave, feedback);
+  leave.onclick = async () => {
+    leave.disabled = true;
+    try {
+      const { error } = await db.auth.signOut({ scope: 'local' });
+      if (error || (await db.auth.getSession()).data.session) throw Error();
+      user = null;
+      onSignOut();
+    } catch {
+      feedback.textContent = checkSessionNotice;
+      leave.disabled = false;
+    }
+  };
+}
+async function hasStaffSession() {
+  const { data, error } = await db.auth.getSession();
+  if (error) throw error;
+  return !!data.session && !!(await action('staff'));
+}
+async function startEntry() {
+  if (phase() === 'open' && !connectionFailed) {
+    if (localStorage.getItem(participantKey)) return account();
+    try {
+      if (await hasStaffSession()) {
+        popup(t('Staff account', 'حساب الفريق'), '<div id="staff-block"></div>');
+        return staffBlock($('#staff-block'), startEntry);
+      }
+    } catch {
+      return popup(t('Check your account', 'تحقق من حسابك'), '<p>' + checkSessionNotice + '</p>');
+    }
+    return wizard(0, true);
+  }
   if (phase() === 'soon' || connectionFailed) return wizard(0, false);
   location.hash = 'draw';
+}
+function submissionMessage(err) {
+  const invalid = t(
+    'Check the project details, Instagram username and evidence link. Use an HTTPS link or leave it blank.',
+    'تحقق من تفاصيل المشروع واسم إنستغرام ورابط الإثبات. استخدم رابط HTTPS أو اتركه فارغاً.',
+  );
+  return (
+    {
+      'registration closed': t('Registration is closed.', 'التسجيل مغلق.'),
+      'list locked': t('Registration is closed.', 'التسجيل مغلق.'),
+      'staff cannot enter': staffEmailNotice,
+      'organizer cannot enter': staffEmailNotice,
+      'invalid password': t(
+        'Use at least 8 characters and no more than 72 bytes.',
+        'استخدم 8 أحرف على الأقل وبحد أقصى 72 بايت.',
+      ),
+      'invalid phone': t('Go back and check your mobile number.', 'ارجع وتحقق من رقم الهاتف.'),
+      'invalid email': t('Go back and check your email address.', 'ارجع وتحقق من بريدك الإلكتروني.'),
+      'invalid field': invalid,
+      'invalid form': invalid,
+      'invalid contact': invalid,
+      'invalid request': t('Shorten your entry and try again.', 'اختصر مشاركتك وأعد المحاولة.'),
+    }[err.message] ||
+    t(
+      'We couldn’t confirm your submission. Keep this page open. Try signing in with your entry details before submitting again.',
+      'تعذّر تأكيد استلام مشاركتك. اترك هذه الصفحة مفتوحة وحاول تسجيل الدخول ببيانات المشاركة قبل إعادة الإرسال.',
+    )
+  );
 }
 const checks = [
   ...social,
@@ -255,6 +332,7 @@ function wizard(i, live) {
     }
     const button = form.querySelector('.primary');
     button.disabled = true;
+    error.replaceChildren();
     try {
       const { email, phone, ...idea } = draft;
       const result = await participant('register', {
@@ -263,7 +341,7 @@ function wizard(i, live) {
         password: form.elements.password.value,
         form: { ...idea, agreed: true },
       });
-      if (result.error === 'duplicate') {
+      if (result?.error === 'duplicate') {
         error.innerHTML =
           t(
             'This email, mobile, Instagram handle or team has already entered.',
@@ -272,19 +350,17 @@ function wizard(i, live) {
           ` <button class="link" type="button" onclick="account()">${t('Sign in', 'تسجيل الدخول')}</button>`;
         return;
       }
+      if (!result?.entry?.number || !result.token) throw Error('missing receipt');
       connectEntry(result);
     } catch (err) {
-      error.textContent =
-        {
-          'registration closed': t('Registration is closed.', 'التسجيل مغلق.'),
-          'staff cannot enter': t('Staff cannot enter the draw.', 'لا يمكن للفريق المشاركة في القرعة.'),
-          'invalid password': t(
-            'Use at least 8 characters and no more than 72 bytes.',
-            'استخدم 8 أحرف على الأقل وبحد أقصى 72 بايت.',
-          ),
-          'invalid phone': t('Go back and check your mobile number.', 'ارجع وتحقق من رقم الهاتف.'),
-          'invalid email': t('Go back and check your email address.', 'ارجع وتحقق من بريدك الإلكتروني.'),
-        }[err.message] || retry;
+      if (err.message === 'staff cannot enter' && (await hasStaffSession().catch(() => false))) {
+        staffBlock(error, () => {
+          error.textContent = t(
+            'Staff signed out. Review your details and press Submit idea again.',
+            'تم تسجيل خروج الفريق. راجع بياناتك واضغط إرسال الفكرة مجدداً.',
+          );
+        });
+      } else error.textContent = submissionMessage(err);
     } finally {
       button.disabled = false;
     }

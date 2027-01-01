@@ -10,6 +10,8 @@ Staff still use the shared project's Supabase Auth accounts and role checks. New
 
 ## Participant access
 
+On a shared device, sign out of the staff portal before handing it to an applicant. The form checks for an active staff session before opening. A staff email or an active staff session prevents entry even if other details differ. An applicant using their own device can enter directly.
+
 1. Choose **Submit your idea**. Fill out the entry, check the contact details and choose a FairDraw password on the review step. Submitting saves the entry and opens **My entry** immediately.
 2. Return with an email or mobile number and that password. Private access lasts 14 days. Signing in again replaces the previous session. Signing out revokes it. Five consecutive wrong passwords trigger a ten-minute pause.
 3. Save the password securely. There is no automatic participant password reset. Never grant access to a private idea based only on an unverified contact address or number.

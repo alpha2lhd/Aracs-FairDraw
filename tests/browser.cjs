@@ -41,6 +41,9 @@ const uuid = (n) => '00000000-0000-4000-8000-00000000000' + n;
       if (url.pathname === '/rest/v1/rpc/fairdraw_participant') {
         const { op, payload } = req.postDataJSON();
         assert.ok(!payload.form?.password);
+        if (op === 'register' && payload.email === 'test1@example.invalid') {
+          return route.fulfill({ status: 400, json: { code: 'P0001', message: 'staff cannot enter' } });
+        }
         json = (
           await db.query('select public.fairdraw_participant($1,$2) as result', [
             op,
@@ -78,7 +81,7 @@ const uuid = (n) => '00000000-0000-4000-8000-00000000000' + n;
     await page.goto('http://localhost:3000/index.html?utm_source=test#overview');
     await page.getByText('Open now').waitFor();
     await page.click('#enter');
-    await fill('email', 'Test@example.invalid');
+    await fill('email', 'test1@example.invalid');
     await fill('phone', '0550 11 22 33');
     await fill('name', 'Test Participant');
     await fill('city', 'Algiers');
@@ -93,6 +96,23 @@ const uuid = (n) => '00000000-0000-4000-8000-00000000000' + n;
     await page.click('#back');
     await page.click('#entry .primary');
     assert.equal(await page.inputValue('[name=password]'), '');
+    await fill('password', 'local-only');
+    for (const c of await page.locator('input[type=checkbox]').all()) await c.check();
+    await page.click('#entry .primary');
+    await page.getByText(/email belongs to a staff account/).waitFor();
+    assert.equal(
+      await page
+        .locator('#entry .error')
+        .getByText(/connection/)
+        .count(),
+      0,
+    );
+    await page.click('#back');
+    await page.click('#back');
+    await fill('email', 'Test@example.invalid');
+    await page.click('#entry .primary');
+    assert.equal(await page.inputValue('[name=title]'), 'Test Idea');
+    await page.click('#entry .primary');
     await fill('password', 'local-only');
     for (const c of await page.locator('input[type=checkbox]').all()) await c.check();
     await page.click('#entry .primary');
@@ -121,6 +141,22 @@ const uuid = (n) => '00000000-0000-4000-8000-00000000000' + n;
     await page.evaluate(() => localStorage.removeItem('fairdraw-auth'));
     id = 1;
     await page.reload();
+    await page.click('main .primary');
+    await login();
+    await page.locator('#dates').waitFor();
+    // A shared device must offer staff sign-out before showing the application.
+    const token = await page.evaluate(() => localStorage.getItem('fairdraw-participant-v1'));
+    await page.evaluate(() => localStorage.removeItem('fairdraw-participant-v1'));
+    await page.goto('http://localhost:3000/');
+    await page.getByText('Open now').waitFor();
+    await page.click('#enter');
+    await page.getByText(/A staff account is signed in/).waitFor();
+    assert.equal(await page.locator('#entry').count(), 0);
+    await page.click('#staff-block button');
+    await page.locator('#entry').waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem('fairdraw-auth')), null);
+    await page.evaluate((t) => localStorage.setItem('fairdraw-participant-v1', t), token);
+    await page.goto('http://localhost:3000/staff.html');
     await page.click('main .primary');
     await login();
     await page.locator('#dates').waitFor();
@@ -161,7 +197,7 @@ const uuid = (n) => '00000000-0000-4000-8000-00000000000' + n;
     await page.getByText('مؤهل', { exact: true }).waitFor();
     assert.deepEqual(errors, []);
     console.log(
-      'Passed: registration without Auth requests, phone sign-in, private dashboard, Arabic, staff login, Algiers schedule, review, list publication, lock, public lookup.',
+      'Passed: staff session warning and sign-out, staff email refusal and correction, registration without Auth requests, phone sign-in, private dashboard, Arabic, staff login, Algiers schedule, review, list publication, lock, public lookup.',
     );
   } finally {
     await b.close();
