@@ -86,3 +86,9 @@ The first test runs the database migrations in memory and exercises the Edge han
 ## Assets
 
 The ARACS mark comes from the ARACS Technologies public website. The bulb illustration was created for this page. The fonts, Lucide icons, Supabase browser client and Noble BLS verifier are bundled locally. See `assets/LICENSES.txt` for attribution.
+
+## Social link previews
+
+Share https://aracs.tech/2027/ for the public challenge. The landing page, staff portal and staff password page each have their own static Open Graph and large-image X card tags. Never share a recovery URL. Staff pages remain excluded from search indexing.
+
+The images in `assets/og/` are 1200 × 630 JPEGs. Each page links to a public, versioned copy in the FairDraw GitHub repository. Keep the repository public or switch the image URLs to another public HTTPS host before making it private. To change an image, publish its replacement first, then update the Open Graph and X image URLs together. Platforms may cache old previews. After publishing the HTML pages, refresh the public challenge URL in the Facebook Sharing Debugger and LinkedIn Post Inspector if needed.
