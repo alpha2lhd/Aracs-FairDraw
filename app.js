@@ -47,8 +47,8 @@ const social = [
 ];
 const eligibility = [
   t(
-    'Submit one idea per person or team before the deadline.',
-    'قدّم فكرة واحدة لكل فرد أو فريق قبل الموعد النهائي.',
+    'One idea per person or team. Each email and mobile number can be used only once.',
+    'فكرة واحدة لكل فرد أو فريق. يُستخدم كل بريد إلكتروني ورقم هاتف مرة واحدة فقط.',
   ),
   t('Own the idea or have permission to submit it.', 'يجب أن تكون صاحب الفكرة أو مخولاً بتقديمها.'),
   t('Address a real need with a digital or technical solution.', 'عالج حاجة حقيقية بحل رقمي أو تقني.'),
@@ -95,8 +95,8 @@ const faq = [
   ],
 ];
 const privacy = t(
-  'Your email, contact details, evidence and idea are used for this challenge. Only you and authorized organizers can access your submission. Only entry numbers are published. Contact ARACS for corrections or privacy requests.',
-  'تُستخدم بيانات الاتصال والبريد والإثباتات وفكرتك لإدارة التحدي. يطّلع عليها صاحب الطلب والمنظمون المخولون فقط. تُنشر أرقام المشاركة وحدها. تواصل مع ARACS لتصحيح البيانات أو لطلبات الخصوصية.',
+  'We use your email and phone to prevent duplicate entries and contact you about your idea. Only you and authorized organizers can access your submission. Only entry numbers are published. Contact ARACS for corrections or privacy requests.',
+  'نستخدم بريدك ورقم هاتفك لمنع تكرار المشاركات والتواصل معك بشأن فكرتك. يطّلع عليها صاحب الطلب والمنظمون المخولون فقط. تُنشر أرقام المشاركة وحدها. تواصل مع ARACS لتصحيح البيانات أو لطلبات الخصوصية.',
 );
 const instagram = ANNOUNCEMENT_URL || 'https://www.instagram.com/aracstech/';
 const sectionTitle = (label, title) =>
@@ -199,8 +199,11 @@ const phaseNames = {
   locked: t('List locked', 'القائمة مقفلة'),
   finished: t('Winner announced', 'أُعلن الفائز'),
 };
+const participantKey = 'fairdraw-participant-v1';
 function setAccount() {
-  $('#account span').textContent = user ? t('My entry', 'مشاركتي') : t('Sign in', 'دخول');
+  $('#account span').textContent = localStorage.getItem(participantKey)
+    ? t('My entry', 'مشاركتي')
+    : t('Sign in', 'دخول');
 }
 function paint() {
   setAccount();
@@ -303,7 +306,7 @@ function tick() {
           .join(':');
 }
 tick();
-session().then(setAccount);
+
 refresh();
 setInterval(tick, 1000);
 if (db) {

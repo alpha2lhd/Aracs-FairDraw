@@ -6,14 +6,16 @@ const assert = require('node:assert/strict'),
   fs = require('fs');
 const uuid = (n) => '00000000-0000-4000-8000-00000000000' + n;
 (async () => {
-  const db = new PGlite();
+  const { pgcrypto } = require('@electric-sql/pglite/contrib/pgcrypto');
+  const db = new PGlite({ extensions: { pgcrypto } });
+  await db.exec('create schema extensions; create extension pgcrypto schema extensions;');
   const migrations = fs
     .readdirSync('supabase/migrations')
     .filter((n) => n.endsWith('.sql'))
     .sort();
   await db.exec(`create role anon;create role authenticated;create role service_role;
  create schema auth;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
- create function auth.uid() returns uuid language sql as $$select current_setting('test.uid')::uuid$$;
+ create function auth.uid() returns uuid language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;
  insert into auth.users select ('00000000-0000-4000-8000-00000000000'||i)::uuid,'test'||i||'@example.invalid',now() from generate_series(1,2)i;`);
   for (const migration of migrations)
     await db.exec(fs.readFileSync('supabase/migrations/' + migration, 'utf8'));
@@ -28,21 +30,27 @@ const uuid = (n) => '00000000-0000-4000-8000-00000000000' + n;
     page.setDefaultTimeout(5000);
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    let staffLink;
-    let id = 2,
-      confirmationUrl;
+    let id = 2;
+    let authCalls = 0;
     await page.route('**/*', async (route) => {
       const req = route.request(),
         url = new URL(req.url());
       if (url.origin === 'http://localhost:3000') return route.continue();
       let json;
-      if (url.pathname === '/auth/v1/otp') {
-        staffLink = req.postDataJSON();
+      if (url.pathname.startsWith('/auth/v1/')) authCalls++;
+      if (url.pathname === '/rest/v1/rpc/fairdraw_participant') {
+        const { op, payload } = req.postDataJSON();
+        assert.ok(!payload.form?.password);
+        json = (
+          await db.query('select public.fairdraw_participant($1,$2) as result', [
+            op,
+            JSON.stringify(payload),
+          ])
+        ).rows[0].result;
+      } else if (url.pathname === '/auth/v1/logout') {
         json = {};
-      } else if (url.pathname === '/auth/v1/signup') {
-        confirmationUrl = url.searchParams.get('redirect_to');
-        json = { id: uuid(id), email: 'test@example.invalid', identities: [] };
       } else if (url.pathname === '/auth/v1/token') {
+        assert.equal(url.searchParams.get('grant_type'), 'password');
         json = {
           access_token: 'test',
           refresh_token: 'test',
@@ -69,17 +77,9 @@ const uuid = (n) => '00000000-0000-4000-8000-00000000000' + n;
     };
     await page.goto('http://localhost:3000/index.html?utm_source=test#overview');
     await page.getByText('Open now').waitFor();
-    await page.click('#account');
-    await page.click('#mode');
-    await fill('email', 'test@example.invalid');
-    await fill('password', 'local-only');
-    await fill('confirm', 'local-only');
-    await page.click('#auth button');
-    await page.getByText('Verify your email', { exact: true }).waitFor();
-    assert.equal(confirmationUrl, 'http://localhost:3000/');
-    await page.keyboard.press('Escape');
     await page.click('#enter');
-    await login();
+    await fill('email', 'Test@example.invalid');
+    await fill('phone', '0550 11 22 33');
     await fill('name', 'Test Participant');
     await fill('city', 'Algiers');
     await fill('instagram', '@sample');
@@ -89,22 +89,38 @@ const uuid = (n) => '00000000-0000-4000-8000-00000000000' + n;
     await fill('problem', 'A problem');
     await fill('solution', 'A solution');
     await page.click('#entry .primary');
+    await fill('password', 'local-only');
+    await page.click('#back');
+    await page.click('#entry .primary');
+    assert.equal(await page.inputValue('[name=password]'), '');
+    await fill('password', 'local-only');
     for (const c of await page.locator('input[type=checkbox]').all()) await c.check();
     await page.click('#entry .primary');
     await page.getByText('Submitted', { exact: true }).waitFor();
     const number = await page.locator('b[dir=ltr]').innerText();
+    await page.reload();
+    await page.click('#account');
+    await page.getByText(number, { exact: true }).waitFor();
+    await page.getByText('Sign out', { exact: true }).click();
+    await page.click('#account');
+    assert.equal(await page.locator('#previous-entry').isVisible(), false);
+    await fill('identifier', '+213550112233');
+    await fill('password', 'local-only');
+    await page.click('#auth button');
+    await page.getByText(number, { exact: true }).waitFor();
+    assert.equal(authCalls, 0);
+    assert.equal(await page.evaluate(() => JSON.stringify(localStorage).includes('local-only')), false);
     await page.goto('http://localhost:3000/staff.html');
     await page.getByText(/A staff account/).waitFor();
     assert.equal(await page.locator('#rows').count(), 0);
-    await page.evaluate(() => localStorage.clear());
+    await page.click('main .primary');
+    await login();
+    await page.waitForSelector('.bar .signin');
+    await page.getByText(/A staff account/).waitFor();
+    assert.equal(await page.locator('#rows').count(), 0);
+    await page.evaluate(() => localStorage.removeItem('fairdraw-auth'));
     id = 1;
     await page.reload();
-    await page.click('main .primary');
-    await fill('email', 'test1@example.invalid');
-    await page.click('#staff-email');
-    await page.getByText('Check your email', { exact: true }).waitFor();
-    assert.equal(staffLink.create_user, false);
-    await page.keyboard.press('Escape');
     await page.click('main .primary');
     await login();
     await page.locator('#dates').waitFor();
@@ -120,7 +136,9 @@ const uuid = (n) => '00000000-0000-4000-8000-00000000000' + n;
     await page.waitForFunction(
       () => document.querySelector('[name=closes]')?.defaultValue === '2098-12-31T21:30',
     );
+    await page.fill('#search', '+213550112233');
     await page.click('.entry');
+    await page.getByText('+213550112233', { exact: true }).waitFor();
     await page.selectOption('[name=status]', 'eligible');
     await page.click('#review .primary');
     await page.locator('#rows').getByText('Eligible', { exact: true }).waitFor();
@@ -134,15 +152,22 @@ const uuid = (n) => '00000000-0000-4000-8000-00000000000' + n;
     await page.goto('http://localhost:3000/');
     await page.fill('#lookup', number);
     assert.equal(await page.innerText('#numbers'), number);
+    await page.click('#account');
+    await page.getByText('Eligible', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.click('.lang');
+    await page.waitForFunction(() => document.documentElement.dir === 'rtl');
+    await page.click('#account');
+    await page.getByText('مؤهل', { exact: true }).waitFor();
     assert.deepEqual(errors, []);
     console.log(
-      'Passed: signup redirect, entry, participant access, staff login, Algiers schedule, review, list publication, lock, public lookup.',
+      'Passed: registration without Auth requests, phone sign-in, private dashboard, Arabic, staff login, Algiers schedule, review, list publication, lock, public lookup.',
     );
   } finally {
     await b.close();
     await db.close();
   }
 })().catch((e) => {
-  console.error(e.message);
+  console.error(e.stack);
   process.exitCode = 1;
 });

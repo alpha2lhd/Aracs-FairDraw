@@ -2,7 +2,7 @@ let roster = [],
   contest = {},
   role;
 const main = $('main');
-const signIn = () => login(loadStaff, true);
+const signIn = () => projectLogin(loadStaff);
 const denied = t(
   'A staff account is required. Ask the organizer for access.',
   'يتطلب الدخول حساب فريق معتمداً. تواصل مع المنظم للحصول على الصلاحية.',
@@ -71,7 +71,7 @@ async function loadStaff() {
       <article>
        <h3>${t('Entries', 'المشاركات')} (${roster.length})</h3>
        <div class="row">
-        <input type="search" id="search" aria-label="${t('Search', 'بحث')}" placeholder="${t('Entry number, name or project', 'رقم المشاركة أو الاسم أو المشروع')}">
+        <input type="search" id="search" aria-label="${t('Search', 'بحث')}" placeholder="${t('Number, name, email, phone or project', 'رقم المشاركة أو الاسم أو البريد أو الهاتف أو المشروع')}">
         <select id="filter" aria-label="${t('Status', 'الحالة')}"><option value="">${t('All statuses', 'كل الحالات')}</option>
         ${Object.entries(states)
           .map(
@@ -123,7 +123,7 @@ function listEntries() {
       .map((e, i) => {
         if (
           (filter && e.status !== filter) ||
-          ![e.number, e.form.name, e.form.title, e.form.instagram, e.email]
+          ![e.number, e.form.name, e.form.title, e.form.instagram, e.email, e.form.phone]
             .join(' ')
             .toLowerCase()
             .includes(query)

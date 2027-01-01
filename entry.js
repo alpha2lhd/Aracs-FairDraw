@@ -1,39 +1,124 @@
 let draft = {};
-async function account(enter = false) {
-  if (!user) return login(() => account(enter));
-  setAccount();
-  try {
-    const entry = await action('mine');
-    if (!entry && enter) return wizard(0, true);
-    const won = entry && eventData.proof?.winner === entry.number;
-    popup(
-      t('My entry', 'مشاركتي'),
-      `
-      <div class="row"><span dir="ltr">${esc(user.email)}</span>
-      <button class="link" onclick="signOut()">${icon('log-out')}${t('Sign out', 'خروج')}</button></div>
-      ${
-        entry
-          ? `
-        <div class="note"><b dir="ltr">${esc(entry.number)}</b><h3>${won ? t('You won! Contact ARACS by email.', 'لقد فزت! تواصل مع ARACS عبر البريد.') : states[entry.status]}</h3>
+const participant = (op, payload) => rpc('participant', { op, payload });
+function showEntry(entry, legacy = false) {
+  const won = eventData.proof?.winner === entry.number;
+  popup(
+    t('My entry', 'مشاركتي'),
+    `
+    <div class="row"><span style="overflow-wrap:anywhere" dir="ltr">${esc(entry.email)}</span>
+    <button class="link" onclick="${legacy ? 'signOut()' : 'leaveEntry()'}">${icon('log-out')}${t('Sign out', 'خروج')}</button></div>
+    <div class="note"><b dir="ltr">${esc(entry.number)}</b><h3>${won ? t('You won! Contact ARACS by email.', 'لقد فزت! تواصل مع ARACS عبر البريد.') : states[entry.status]}</h3>
         ${entry.status === 'submitted' ? t('Your number confirms receipt. Eligibility is still pending.', 'رقمك يؤكد الاستلام فقط. لم تُحدد الأهلية بعد.') : ''}
         ${entry.message ? `<p dir="auto">${esc(entry.message)}</p><a class="link" href="mailto:aracstechnologies@gmail.com?subject=${encodeURIComponent(entry.number)}">${t('Contact the team', 'تواصل مع الفريق')}</a>` : ''}</div>
         <p>${date(entry.submitted_at)} · ${t('Algiers', 'الجزائر')}</p>
-        <dl>${details(entry.form)}</dl>`
-          : `
-        <p class="note">${t('You haven’t submitted an idea yet.', 'لم تقدّم فكرة بعد.')}</p>
-        <button class="btn primary" onclick="panel.close();startEntry()">${$('#enter').innerHTML}</button>`
-      }
-      <a class="link" href="#draw" onclick="panel.close()">${nav.draw} ${icon('arrow-right')}</a>`,
-    );
+        <dl>${details(entry.form)}</dl>
+    <a class="link" href="#draw" onclick="panel.close()">${nav.draw} ${icon('arrow-right')}</a>`,
+  );
+}
+function connectEntry({ token, entry }) {
+  localStorage.setItem(participantKey, token);
+  setAccount();
+  draft = {};
+  showEntry(entry);
+}
+async function leaveEntry() {
+  const token = localStorage.getItem(participantKey);
+  localStorage.removeItem(participantKey);
+  setAccount();
+  panel.close();
+  try {
+    await participant('logout', { token });
   } catch {
     popup(
-      t('My entry', 'مشاركتي'),
-      `<p>${retry}</p><button class="link" onclick="signOut()">${t('Sign out', 'خروج')}</button>`,
+      t('Signed out on this device', 'تم تسجيل الخروج من هذا الجهاز'),
+      `<p>${t('Sign in again to invalidate the previous session.', 'سجّل الدخول مجدداً لإلغاء الجلسة السابقة.')}</p>`,
     );
   }
 }
+// Only displayed if the previous website accepted an Auth-owned entry.
+function previousEntry() {
+  projectLogin(
+    async () => {
+      try {
+        const entry = await action('mine');
+        if (entry) return showEntry(entry, true);
+        popup(
+          t('My entry', 'مشاركتي'),
+          '<p>' + t('No previous entry for this account.', 'لا توجد مشاركة سابقة لهذا الحساب.') + '</p>',
+        );
+      } catch {
+        popup(t('My entry', 'مشاركتي'), '<p>' + retry + '</p>');
+      }
+    },
+    t('Previous email account', 'حساب البريد السابق'),
+  );
+}
+async function account() {
+  if (!db) return popup(t('Sign in', 'دخول'), `<p>${offline}</p>`);
+  const token = localStorage.getItem(participantKey);
+  if (token) {
+    try {
+      const entry = await participant('mine', { token });
+      if (token !== localStorage.getItem(participantKey)) return;
+      if (entry) return showEntry(entry);
+      localStorage.removeItem(participantKey);
+      setAccount();
+    } catch {
+      return popup(
+        t('My entry', 'مشاركتي'),
+        `<p>${retry}</p><button class="link" onclick="leaveEntry()">${t('Sign out', 'خروج')}</button>`,
+      );
+    }
+  }
+  popup(
+    t('Sign in', 'تسجيل الدخول'),
+    `
+    <form id="auth">
+    <label>${t('Email or mobile number', 'البريد الإلكتروني أو رقم الهاتف')}<input name="identifier" autocomplete="username" required dir="ltr" maxlength="254"></label>
+    <label>${t('Password', 'كلمة المرور')}<input name="password" autocomplete="current-password" type="password" required dir="ltr"></label>
+    <div class="error" role="alert"></div>
+    <button class="btn primary">${t('View my entry', 'عرض مشاركتي')} ${icon('arrow-right')}</button>
+    </form>
+    <button hidden id="previous-entry" onclick="previousEntry()">${t('Entered before mobile numbers were required?', 'شاركت قبل طلب رقم الهاتف؟')}</button>
+    ${phase() === 'open' ? `<button class="link" onclick="startEntry()">${t('New here? Submit your idea', 'مشارك جديد؟ قدّم فكرتك')}</button>` : ''}`,
+  );
+  const previous = $('#previous-entry');
+  participant('has_legacy', {})
+    .then((value) => {
+      if (value) {
+        previous.className = 'link';
+        previous.hidden = false;
+      }
+    })
+    .catch(() => {});
+  $('#auth').onsubmit = async (e) => {
+    e.preventDefault();
+    const form = e.target,
+      button = form.querySelector('button'),
+      error = form.querySelector('.error');
+    button.disabled = true;
+    const invalid = t(
+      'Check your email or phone and your FairDraw password.',
+      'تحقق من البريد أو الهاتف وكلمة مرور FairDraw.',
+    );
+    try {
+      const result = await participant('login', Object.fromEntries(new FormData(form)));
+      if (result.error)
+        error.textContent =
+          result.error === 'wait'
+            ? t('Too many attempts. Try again in 10 minutes.', 'محاولات كثيرة. حاول بعد 10 دقائق.')
+            : invalid;
+      else connectEntry(result);
+    } catch (err) {
+      error.textContent = err.message === 'invalid password' ? invalid : retry;
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
 function startEntry() {
-  if (phase() === 'open' && !connectionFailed) return account(true);
+  if (phase() === 'open' && !connectionFailed)
+    return localStorage.getItem(participantKey) ? account() : wizard(0, true);
   if (phase() === 'soon' || connectionFailed) return wizard(0, false);
   location.hash = 'draw';
 }
@@ -43,14 +128,18 @@ const checks = [
   t('I accept the challenge rules and privacy notice.', 'أوافق على شروط التحدي وإشعار الخصوصية.'),
 ];
 const groups = [
-  ['name', 'city', 'instagram', 'team'],
+  ['name', 'email', 'phone', 'city', 'instagram', 'team'],
   ['title', 'category', 'problem', 'solution'],
   ['evidence'],
 ];
 function field(k) {
   const value = esc(draft[k]);
   let input;
-  if (k === 'category')
+  if (k === 'email')
+    input = `<input name="email" type="email" autocomplete="email" value="${value}" required maxlength="254" dir="ltr">`;
+  else if (k === 'phone')
+    input = `<input name="phone" type="tel" autocomplete="tel" placeholder="0550 12 34 56" value="${value}" required maxlength="35" dir="ltr"><small>${t('Use an Algerian mobile number or include your country code.', 'أدخل رقم هاتف جزائري أو أضف رمز بلدك.')}</small>`;
+  else if (k === 'category')
     input = `<select name="category" required><option value="">${t('Choose one', 'اختر فئة')}</option>${categories.map((s) => `<option ${s === draft[k] ? 'selected' : ''}>${s}</option>`).join('')}</select>`;
   else if (['solution', 'problem'].includes(k))
     input = `<textarea name="${k}" dir="auto" maxlength="1600" required>${value}</textarea>`;
@@ -69,10 +158,16 @@ function wizard(i, live) {
     `
     ${!live ? `<div class="note">${connectionFailed ? retry : t('Registration hasn’t opened yet. Prepare a private draft now and import it when registration opens. Nothing is submitted.', 'لم يفتح التسجيل بعد. حضّر مسودة خاصة واستوردها عند فتح التسجيل. لن يُرسل أي طلب الآن.')}</div>` : ''}
     ${!i ? `<button class="link" id="import">${icon('file-text')} ${t('Import a saved draft', 'استيراد مسودة محفوظة')}</button><input style="display:none" type="file" id="file" accept=".json">` : ''}
+    ${live && !i ? `<button class="link" onclick="account()">${t('Already registered? Sign in', 'سبق لك التسجيل؟ سجّل الدخول')}</button>` : ''}
     <form id="entry" novalidate>
       ${i === 2 ? `<dl>${details({ ...draft, evidence: '' })}</dl>` : ''}
       ${groups[i].map(field).join('')}
-      ${i === 2 && live ? `<div class="note">${privacy}</div>${checks.map((s) => `<label><input type="checkbox" required>${s}</label>`).join('')}<small>${t('One submission only. Check everything before sending.', 'مشاركة واحدة فقط. تحقق من البيانات قبل الإرسال.')}</small>` : ''}
+      ${
+        i === 2 && live
+          ? `<label>${t('Create a FairDraw password', 'أنشئ كلمة مرور FairDraw')}<input type="password" dir="ltr" name="password" required minlength="8" autocomplete="new-password"><small>${t('Use at least 8 characters. Save it to check your entry later.', 'استخدم 8 أحرف على الأقل. احفظها لمتابعة مشاركتك لاحقاً.')}</small></label>
+      <div class="note">${privacy}</div>${checks.map((s) => `<label><input type="checkbox" required>${s}</label>`).join('')}<small>${t('One submission only. Check everything before sending.', 'مشاركة واحدة فقط. تحقق من البيانات قبل الإرسال.')}</small>`
+          : ''
+      }
       ${i === 2 && !live ? `<small>${t('This file contains your contact details and idea. Keep it private.', 'يحتوي الملف على بياناتك وفكرتك. احتفظ به في مكان خاص.')}</small>` : ''}
       <div class="error" role="alert"></div>
       <div class="row"><button type="button" class="btn secondary" id="back">${i ? t('Back', 'رجوع') : t('Close', 'إغلاق')}</button>
@@ -82,7 +177,7 @@ function wizard(i, live) {
   const form = $('#entry'),
     error = form.querySelector('.error');
   const remember = () => {
-    for (const [key, value] of new FormData(form)) draft[key] = value.trim();
+    for (const key of groups[i]) draft[key] = form.elements[key].value.trim();
     if (draft.instagram) draft.instagram = draft.instagram.replace(/^@/, '').toLowerCase();
   };
   form.oninput = remember;
@@ -122,6 +217,25 @@ function wizard(i, live) {
       );
       return;
     }
+    if (i === 0) {
+      const phone = draft.phone
+        .replace(/[٠-٩۰-۹]/g, (c) => String(c.charCodeAt(0) % 16))
+        .replace(/[\s().-]/g, '')
+        .replace(/^00/, '+');
+      if (!/^(?:0|[+]?213)[567][0-9]{8}$|^[+](?!213)[1-9][0-9]{7,14}$/.test(phone)) {
+        error.textContent = t(
+          'Enter a valid mobile number with the country code or an Algerian 05, 06 or 07 number.',
+          'أدخل رقم هاتف صحيحاً مع رمز البلد أو رقماً جزائرياً يبدأ بـ 05 أو 06 أو 07.',
+        );
+        form.elements.phone.focus();
+        return;
+      }
+      if (!/^[^@\s]+@[^@\s]+[.][^@.\s]+$/.test(draft.email)) {
+        error.textContent = t('Enter a valid email address.', 'أدخل بريداً إلكترونياً صالحاً.');
+        form.elements.email.focus();
+        return;
+      }
+    }
     if (i < 2) return wizard(i + 1, live);
     if (!live) {
       download(
@@ -142,19 +256,36 @@ function wizard(i, live) {
     const button = form.querySelector('.primary');
     button.disabled = true;
     try {
-      await action('submit', { ...draft, agreed: true });
-      draft = {};
-      await account();
+      const { email, phone, ...idea } = draft;
+      const result = await participant('register', {
+        email,
+        phone,
+        password: form.elements.password.value,
+        form: { ...idea, agreed: true },
+      });
+      if (result.error === 'duplicate') {
+        error.innerHTML =
+          t(
+            'This email, mobile, Instagram handle or team has already entered.',
+            'سبق تسجيل البريد أو الهاتف أو حساب إنستغرام أو الفريق.',
+          ) +
+          ` <button class="link" type="button" onclick="account()">${t('Sign in', 'تسجيل الدخول')}</button>`;
+        return;
+      }
+      connectEntry(result);
     } catch (err) {
       error.textContent =
-        err.code === '23505'
-          ? t(
-              'This account, Instagram handle or team has already entered. Check My entry or contact ARACS.',
-              'سبق تسجيل الحساب أو اسم إنستغرام أو الفريق. راجع مشاركتك أو تواصل مع ARACS.',
-            )
-          : err.message === 'registration closed'
-            ? t('Registration is closed.', 'التسجيل مغلق.')
-            : retry;
+        {
+          'registration closed': t('Registration is closed.', 'التسجيل مغلق.'),
+          'staff cannot enter': t('Staff cannot enter the draw.', 'لا يمكن للفريق المشاركة في القرعة.'),
+          'invalid password': t(
+            'Use at least 8 characters and no more than 72 bytes.',
+            'استخدم 8 أحرف على الأقل وبحد أقصى 72 بايت.',
+          ),
+          'invalid phone': t('Go back and check your mobile number.', 'ارجع وتحقق من رقم الهاتف.'),
+          'invalid email': t('Go back and check your email address.', 'ارجع وتحقق من بريدك الإلكتروني.'),
+        }[err.message] || retry;
+    } finally {
       button.disabled = false;
     }
   };
